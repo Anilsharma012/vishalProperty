@@ -4,7 +4,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Phone, Mail, MessageCircle, MapPin } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
-import { supabase } from "@/integrations/supabase/client";
+import { apiRequest, queryClient } from "@/lib/queryClient";
 import { z } from "zod";
 
 const enquirySchema = z.object({
@@ -28,18 +28,18 @@ const Contact = () => {
     try {
       const validated = enquirySchema.parse(formData);
       
-      const { error } = await supabase
-        .from("enquiries")
-        .insert({
+      await apiRequest("/api/enquiries", {
+        method: "POST",
+        body: JSON.stringify({
           name: validated.name,
           phone: validated.phone,
           email: validated.email || null,
           message: validated.message,
-        });
+        }),
+      });
 
-      if (error) throw error;
+      queryClient.invalidateQueries({ queryKey: ["/api/enquiries"] });
       
-      // Send to WhatsApp
       const whatsappMessage = encodeURIComponent(
         `New Enquiry:\nName: ${validated.name}\nPhone: ${validated.phone}\nEmail: ${validated.email}\nMessage: ${validated.message}`
       );

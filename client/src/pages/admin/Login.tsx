@@ -1,6 +1,6 @@
 import { useState, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
-import { supabase } from "@/integrations/supabase/client";
+import { apiRequest } from "@/lib/queryClient";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -22,12 +22,18 @@ const AdminLogin = () => {
   });
 
   useEffect(() => {
-    supabase.auth.getSession().then(({ data: { session } }) => {
-      if (session) {
+    checkSession();
+  }, [navigate]);
+
+  const checkSession = async () => {
+    try {
+      const data: any = await apiRequest("/api/auth/session");
+      if (data?.user && data?.isAdmin) {
         navigate("/admin/dashboard");
       }
-    });
-  }, [navigate]);
+    } catch (error) {
+    }
+  };
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -36,35 +42,20 @@ const AdminLogin = () => {
     try {
       const validated = loginSchema.parse(loginData);
 
-      const { data, error } = await supabase.auth.signInWithPassword({
-        email: validated.email,
-        password: validated.password,
+      const data: any = await apiRequest("/api/auth/login", {
+        method: "POST",
+        body: JSON.stringify(validated),
       });
 
-      if (error) throw error;
-
-      if (data.user) {
-        const { data: roleData, error: roleError } = await supabase
-          .from("user_roles")
-          .select("role")
-          .eq("user_id", data.user.id)
-          .eq("role", "admin")
-          .single();
-
-        if (roleError || !roleData) {
-          await supabase.auth.signOut();
-          toast.error("You don't have admin privileges. Please contact the administrator.");
-          setLoading(false);
-          return;
-        }
-
-        toast.success("Logged in successfully!");
-
-        // Wait a moment to ensure auth state is updated before redirecting
-        setTimeout(() => {
-          navigate("/admin/dashboard");
-        }, 500);
+      if (!data.isAdmin) {
+        await apiRequest("/api/auth/logout", { method: "POST" });
+        toast.error("You don't have admin privileges. Please contact the administrator.");
+        setLoading(false);
+        return;
       }
+
+      toast.success("Logged in successfully!");
+      navigate("/admin/dashboard");
     } catch (error: any) {
       let errorMessage = "Invalid email or password";
 
@@ -123,11 +114,8 @@ const AdminLogin = () => {
               {loading ? "Logging in..." : "Login"}
             </Button>
           </form>
-
-          <div className="mt-6 text-center space-y-2">
-            <p className="text-sm text-muted-foreground">
-              Need help? Contact the system administrator
-            </p>
+          
+          <div className="mt-6 text-center">
             <Button variant="link" onClick={() => navigate("/")} className="text-sm">
               Back to Home
             </Button>

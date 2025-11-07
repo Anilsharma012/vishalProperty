@@ -1,51 +1,34 @@
 import { useState, useEffect } from "react";
-import { supabase } from "@/integrations/supabase/client";
-import { User, Session } from "@supabase/supabase-js";
+import { apiRequest } from "@/lib/queryClient";
+
+interface User {
+  id: string;
+  email: string;
+  fullName: string;
+  phone?: string;
+}
 
 export const useAuth = () => {
   const [user, setUser] = useState<User | null>(null);
-  const [session, setSession] = useState<Session | null>(null);
   const [loading, setLoading] = useState(true);
   const [isAdmin, setIsAdmin] = useState(false);
 
   useEffect(() => {
-    const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
-      setSession(session);
-      setUser(session?.user ?? null);
-      
-      if (session?.user) {
-        checkAdminStatus(session.user.id);
-      } else {
-        setIsAdmin(false);
-        setLoading(false);
-      }
-    });
-
-    supabase.auth.getSession().then(({ data: { session } }) => {
-      setSession(session);
-      setUser(session?.user ?? null);
-      
-      if (session?.user) {
-        checkAdminStatus(session.user.id);
-      } else {
-        setLoading(false);
-      }
-    });
-
-    return () => subscription.unsubscribe();
+    checkSession();
   }, []);
 
-  const checkAdminStatus = async (userId: string) => {
+  const checkSession = async () => {
     try {
-      const { data, error } = await supabase
-        .from("user_roles")
-        .select("role")
-        .eq("user_id", userId)
-        .eq("role", "admin")
-        .single();
-
-      setIsAdmin(!!data && !error);
+      const data: any = await apiRequest("/api/auth/session");
+      if (data?.user) {
+        setUser(data.user);
+        setIsAdmin(data.isAdmin || false);
+      } else {
+        setUser(null);
+        setIsAdmin(false);
+      }
     } catch (error) {
+      setUser(null);
       setIsAdmin(false);
     } finally {
       setLoading(false);
@@ -53,8 +36,14 @@ export const useAuth = () => {
   };
 
   const signOut = async () => {
-    await supabase.auth.signOut();
+    try {
+      await apiRequest("/api/auth/logout", { method: "POST" });
+      setUser(null);
+      setIsAdmin(false);
+    } catch (error) {
+      console.error("Sign out error:", error);
+    }
   };
 
-  return { user, session, loading, isAdmin, signOut };
+  return { user, session: user, loading, isAdmin, signOut };
 };

@@ -1,5 +1,6 @@
 import { useParams, Link } from "react-router-dom";
-import { useEffect, useState } from "react";
+import { useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import Header from "@/components/Header";
 import Footer from "@/components/Footer";
 import WhatsAppFloat from "@/components/WhatsAppFloat";
@@ -7,7 +8,6 @@ import PropertyFilters, { PropertyFilterValues } from "@/components/PropertyFilt
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { MapPin, Home, Maximize, IndianRupee, ArrowLeft, ExternalLink } from "lucide-react";
-import { supabase } from "@/integrations/supabase/client";
 
 interface Property {
   id: string;
@@ -15,56 +15,33 @@ interface Property {
   price: number;
   location: string;
   area: number;
-  area_unit: string;
-  property_type: string;
+  areaUnit: string;
+  propertyType: string;
   status: string;
   images: string[];
-  map_link?: string;
+  mapLink?: string;
 }
 
 const PropertyCategory = () => {
   const { category } = useParams<{ category: string }>();
-  const [properties, setProperties] = useState<Property[]>([]);
   const [filteredProperties, setFilteredProperties] = useState<Property[]>([]);
-  const [loading, setLoading] = useState(true);
 
-  useEffect(() => {
-    fetchProperties();
-  }, [category]);
-
-  const fetchProperties = async () => {
-    setLoading(true);
-    try {
-      let query = supabase
-        .from("properties")
-        .select("*")
-        .eq("status", "available");
-
+  const { data: properties = [], isLoading } = useQuery<Property[]>({
+    queryKey: ["/api/properties"],
+    select: (data) => {
+      if (!data) return [];
       if (category && category !== "all") {
-        const validTypes = ["flat", "plot", "commercial", "rental"] as const;
-        type PropertyType = typeof validTypes[number];
-        if (validTypes.includes(category as PropertyType)) {
-          query = query.eq("property_type", category as PropertyType);
-        }
+        return data.filter(p => p.propertyType === category);
       }
-
-      const { data, error } = await query;
-      if (error) throw error;
-      
-      setProperties(data || []);
-      setFilteredProperties(data || []);
-    } catch (error) {
-      console.error("Error fetching properties:", error);
-    } finally {
-      setLoading(false);
-    }
-  };
+      return data;
+    },
+  });
 
   const handleFilterChange = (filters: PropertyFilterValues) => {
     let filtered = [...properties];
 
-    if (filters.type !== "all") {
-      filtered = filtered.filter(p => p.property_type === filters.type);
+    if (filters.type && filters.type !== "all") {
+      filtered = filtered.filter(p => p.propertyType === filters.type);
     }
 
     if (filters.location) {
@@ -103,116 +80,97 @@ const PropertyCategory = () => {
 
   const getCategoryTitle = () => {
     if (!category || category === "all") return "All Properties";
-    return category.charAt(0).toUpperCase() + category.slice(1) + "s";
+    const titles = {
+      flat: "Flats & Apartments",
+      plot: "Residential Plots",
+      commercial: "Commercial Properties",
+      rental: "Rental Properties"
+    };
+    return titles[category as keyof typeof titles] || "Properties";
   };
 
-  const handleWhatsAppEnquiry = (propertyTitle: string) => {
-    const message = encodeURIComponent(`Hi Vishal Properties, I'm interested in ${propertyTitle}`);
-    window.open(`https://wa.me/919592077899?text=${message}`, "_blank");
-  };
+  const displayProps = filteredProperties.length > 0 ? filteredProperties : properties;
 
   return (
-    <div className="min-h-screen bg-background">
+    <div className="min-h-screen flex flex-col">
       <Header />
       
-      <main className="container mx-auto px-4 py-20">
-        <div className="mb-8">
-          <Link to="/#properties">
-            <Button variant="ghost" size="sm" className="mb-4">
-              <ArrowLeft className="h-4 w-4 mr-2" />
-              Back to All Properties
-            </Button>
-          </Link>
-          <h1 className="text-4xl font-bold mb-2">{getCategoryTitle()}</h1>
-          <p className="text-muted-foreground">
-            Browse our {category === "all" ? "" : category} properties in Rohtak
-          </p>
-        </div>
-
-        <PropertyFilters onFilterChange={handleFilterChange} />
-
-        {loading ? (
-          <div className="text-center py-12">
-            <p className="text-muted-foreground">Loading properties...</p>
+      <div className="flex-grow py-12 bg-muted/30">
+        <div className="container mx-auto px-4">
+          <div className="mb-8">
+            <Link to="/">
+              <Button variant="ghost" className="mb-4">
+                <ArrowLeft className="mr-2 h-4 w-4" />
+                Back to Home
+              </Button>
+            </Link>
+            
+            <h1 className="text-4xl font-bold mb-2">{getCategoryTitle()}</h1>
+            <p className="text-muted-foreground">
+              Browse our exclusive collection of {category === "all" ? "all" : category} properties
+            </p>
           </div>
-        ) : filteredProperties.length === 0 ? (
-          <div className="text-center py-12">
-            <p className="text-muted-foreground">No properties found matching your criteria</p>
+
+          <div className="mb-8">
+            <PropertyFilters onFilterChange={handleFilterChange} />
           </div>
-        ) : (
-          <div className="grid md:grid-cols-2 lg:grid-cols-3 gap-8">
-            {filteredProperties.map((property) => (
-              <Card key={property.id} className="overflow-hidden hover:shadow-xl transition-shadow duration-300">
-                <div className="relative h-64 overflow-hidden group">
-                  <img 
-                    src={property.images?.[0] || "https://images.unsplash.com/photo-1545324418-cc1a3fa10c00?w=800&h=600&fit=crop"} 
-                    alt={property.title}
-                    className="w-full h-full object-cover group-hover:scale-110 transition-transform duration-300"
-                  />
-                  <div className="absolute top-4 right-4">
-                    <span className="bg-primary text-primary-foreground px-3 py-1 rounded-full text-sm font-medium">
-                      {property.status}
-                    </span>
-                  </div>
-                </div>
-                
-                <div className="p-6">
-                  <h3 className="text-xl font-bold mb-2">{property.title}</h3>
-                  <div className="flex items-center text-muted-foreground mb-4">
-                    <MapPin className="h-4 w-4 mr-1" />
-                    <span className="text-sm">{property.location}</span>
-                  </div>
 
-                  <div className="grid grid-cols-2 gap-4 mb-6">
-                    <div className="flex items-center gap-2">
-                      <Maximize className="h-4 w-4 text-primary" />
-                      <span className="text-sm">{property.area} {property.area_unit}</span>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <Home className="h-4 w-4 text-primary" />
-                      <span className="text-sm capitalize">{property.property_type}</span>
+          {isLoading ? (
+            <div className="text-center py-12">Loading properties...</div>
+          ) : displayProps.length === 0 ? (
+            <div className="text-center py-12">
+              <p className="text-muted-foreground">No properties found matching your criteria</p>
+            </div>
+          ) : (
+            <div className="grid md:grid-cols-2 lg:grid-cols-3 gap-6">
+              {displayProps.map((property) => (
+                <Card key={property.id} className="overflow-hidden hover:shadow-xl transition-shadow">
+                  <div className="relative h-48 overflow-hidden">
+                    <img
+                      src={property.images[0] || "/placeholder.svg"}
+                      alt={property.title}
+                      className="w-full h-full object-cover"
+                    />
+                    <div className="absolute top-4 right-4 bg-primary text-primary-foreground px-3 py-1 rounded-full text-sm font-semibold">
+                      {formatPrice(property.price)}
                     </div>
                   </div>
 
-                  <div className="flex items-center justify-between pt-4 border-t">
-                    <div className="flex items-center gap-1">
-                      <IndianRupee className="h-5 w-5 text-secondary" />
-                      <span className="text-2xl font-bold text-secondary">{formatPrice(property.price)}</span>
+                  <div className="p-6">
+                    <h3 className="text-xl font-bold mb-3">{property.title}</h3>
+                    
+                    <div className="space-y-2 mb-4">
+                      <div className="flex items-center text-muted-foreground">
+                        <MapPin className="w-4 h-4 mr-2" />
+                        <span className="text-sm">{property.location}</span>
+                      </div>
+                      <div className="flex items-center text-muted-foreground">
+                        <Maximize className="w-4 h-4 mr-2" />
+                        <span className="text-sm">{property.area} {property.areaUnit}</span>
+                      </div>
                     </div>
+
                     <div className="flex gap-2">
-                      {property.map_link && (
-                        <Button 
-                          onClick={() => window.open(property.map_link, "_blank")}
+                      <Link to={`/property/${property.id}`} className="flex-1">
+                        <Button className="w-full">View Details</Button>
+                      </Link>
+                      {property.mapLink && (
+                        <Button
                           variant="outline"
-                          size="sm"
+                          size="icon"
+                          onClick={() => window.open(property.mapLink, "_blank")}
                         >
                           <ExternalLink className="h-4 w-4" />
                         </Button>
                       )}
-                      <Button 
-                        onClick={() => handleWhatsAppEnquiry(property.title)}
-                        variant="outline"
-                        size="sm"
-                        className="flex-1"
-                      >
-                        Enquire
-                      </Button>
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        asChild
-                        className="flex-1"
-                      >
-                        <Link to={`/property/${property.id}`}>Details</Link>
-                      </Button>
                     </div>
                   </div>
-                </div>
-              </Card>
-            ))}
-          </div>
-        )}
-      </main>
+                </Card>
+              ))}
+            </div>
+          )}
+        </div>
+      </div>
 
       <Footer />
       <WhatsAppFloat />

@@ -1,50 +1,24 @@
-import { useEffect, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
-import { supabase } from "@/integrations/supabase/client";
-import { toast } from "sonner";
 
 interface Submission {
   id: string;
   title: string;
-  property_type: string;
+  propertyType: string;
   location: string;
   price: number;
   area: number;
-  area_unit: string;
+  areaUnit: string;
   status: string;
-  created_at: string;
-  admin_notes?: string;
+  createdAt: string;
+  adminNotes?: string;
 }
 
 const MySubmissions = () => {
-  const [submissions, setSubmissions] = useState<Submission[]>([]);
-  const [loading, setLoading] = useState(true);
-
-  useEffect(() => {
-    fetchSubmissions();
-  }, []);
-
-  const fetchSubmissions = async () => {
-    try {
-      const { data: { user } } = await supabase.auth.getUser();
-      if (!user) return;
-
-      const { data, error } = await supabase
-        .from("property_submissions")
-        .select("*")
-        .eq("user_id", user.id)
-        .order("created_at", { ascending: false });
-
-      if (error) throw error;
-      setSubmissions(data || []);
-    } catch (error) {
-      console.error("Error fetching submissions:", error);
-      toast.error("Failed to load submissions");
-    } finally {
-      setLoading(false);
-    }
-  };
+  const { data: submissions = [], isLoading } = useQuery<Submission[]>({
+    queryKey: ["/api/property-submissions"],
+  });
 
   const getStatusColor = (status: string) => {
     switch (status) {
@@ -64,7 +38,7 @@ const MySubmissions = () => {
     return `₹${(price / 100000).toFixed(0)} Lakhs`;
   };
 
-  if (loading) {
+  if (isLoading) {
     return <div className="text-center py-8">Loading your submissions...</div>;
   }
 
@@ -85,7 +59,7 @@ const MySubmissions = () => {
             <div>
               <h3 className="text-xl font-bold mb-2">{submission.title}</h3>
               <p className="text-sm text-muted-foreground">
-                {submission.location} • {submission.area} {submission.area_unit}
+                {submission.location} • {submission.area} {submission.areaUnit}
               </p>
             </div>
             <Badge className={getStatusColor(submission.status)}>
@@ -96,7 +70,7 @@ const MySubmissions = () => {
           <div className="grid grid-cols-2 gap-4 mb-4">
             <div>
               <p className="text-sm text-muted-foreground">Type</p>
-              <p className="font-medium capitalize">{submission.property_type}</p>
+              <p className="font-medium capitalize">{submission.propertyType}</p>
             </div>
             <div>
               <p className="text-sm text-muted-foreground">Price</p>
@@ -104,15 +78,15 @@ const MySubmissions = () => {
             </div>
           </div>
 
-          {submission.admin_notes && (
+          {submission.adminNotes && (
             <div className="bg-muted p-3 rounded-lg">
               <p className="text-sm font-medium mb-1">Admin Notes:</p>
-              <p className="text-sm text-muted-foreground">{submission.admin_notes}</p>
+              <p className="text-sm text-muted-foreground">{submission.adminNotes}</p>
             </div>
           )}
 
           <p className="text-xs text-muted-foreground mt-4">
-            Submitted on {new Date(submission.created_at).toLocaleDateString()}
+            Submitted on {new Date(submission.createdAt).toLocaleDateString()}
           </p>
         </Card>
       ))}

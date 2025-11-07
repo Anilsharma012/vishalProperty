@@ -1,12 +1,11 @@
 import { useState, useEffect } from "react";
 import { useNavigate, Link } from "react-router-dom";
+import { useQuery } from "@tanstack/react-query";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { MapPin, Home, Maximize, IndianRupee, ExternalLink } from "lucide-react";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import InquiryDialog from "./InquiryDialog";
-import { supabase } from "@/integrations/supabase/client";
-import { demoProperties } from "@/data/demoProperties";
 
 import buildingImg from "@/assets/building-exterior.jpg";
 import interiorImg from "@/assets/flat-interior.jpg";
@@ -19,34 +18,31 @@ interface Property {
   price: number;
   location: string;
   area: number;
-  area_unit?: string;
-  property_type?: string;
-  type?: string;
+  areaUnit?: string;
+  propertyType?: string;
   status: string;
   images: string[];
-  map_link?: string;
+  mapLink?: string;
 }
 
 const Properties = () => {
   const navigate = useNavigate();
-  const [properties, setProperties] = useState<Property[]>([]);
   const [displayProperties, setDisplayProperties] = useState<Property[]>([]);
   const [selectedCategory, setSelectedCategory] = useState("all");
   const [inquiryOpen, setInquiryOpen] = useState(false);
-  const [loading, setLoading] = useState(true);
 
-  const fallbackProperties = [
+  const fallbackProperties: Property[] = [
     {
       id: "1",
       title: "3 BHK Luxury Flat",
       price: 8500000,
       location: "Sector 36, Rohtak",
       area: 1500,
-      area_unit: "sq ft",
-      property_type: "flat",
+      areaUnit: "sq ft",
+      propertyType: "flat",
       status: "available",
       images: [buildingImg],
-      map_link: ""
+      mapLink: ""
     },
     {
       id: "2",
@@ -54,11 +50,11 @@ const Properties = () => {
       price: 4500000,
       location: "Suncity Heights",
       area: 200,
-      area_unit: "sq yd",
-      property_type: "plot",
+      areaUnit: "sq yd",
+      propertyType: "plot",
       status: "available",
       images: [rohtakGateImg],
-      map_link: ""
+      mapLink: ""
     },
     {
       id: "3",
@@ -66,11 +62,11 @@ const Properties = () => {
       price: 12000000,
       location: "Sector 3, Rohtak",
       area: 2500,
-      area_unit: "sq ft",
-      property_type: "commercial",
+      areaUnit: "sq ft",
+      propertyType: "commercial",
       status: "available",
       images: [suncityBuildingImg],
-      map_link: ""
+      mapLink: ""
     },
     {
       id: "4",
@@ -78,65 +74,38 @@ const Properties = () => {
       price: 5500000,
       location: "Suncity Projects",
       area: 1100,
-      area_unit: "sq ft",
-      property_type: "flat",
+      areaUnit: "sq ft",
+      propertyType: "flat",
       status: "available",
       images: [interiorImg],
-      map_link: ""
+      mapLink: ""
     }
   ];
 
+  const { data: properties, isLoading } = useQuery<Property[]>({
+    queryKey: ["/api/properties"],
+    select: (data) => data?.slice(0, 6) || fallbackProperties,
+  });
+
   useEffect(() => {
-    fetchProperties();
-  }, []);
-
-  const fetchProperties = async () => {
-    setLoading(true);
-    try {
-      const { data, error } = await supabase
-        .from("properties")
-        .select("*")
-        .eq("status", "available")
-        .limit(6);
-
-      if (error) throw error;
-
-      if (data && data.length > 0) {
-        const formattedProperties: Property[] = data.map((item: any) => ({
-          id: item.id,
-          title: item.title,
-          price: item.price,
-          location: item.location,
-          area: item.area,
-          area_unit: "sq ft",
-          property_type: item.type || "flat",
-          type: item.type || "flat",
-          status: "available",
-          images: item.images || [],
-          map_link: item.map_link || "",
-        }));
-        setProperties(formattedProperties);
-        setDisplayProperties(formattedProperties);
-      } else {
-        setProperties(fallbackProperties);
-        setDisplayProperties(fallbackProperties);
-      }
-    } catch (error: any) {
-      const errorMessage = error?.message || error?.toString() || "Unknown error";
-      console.error("Error fetching properties:", errorMessage, error);
-      setProperties(fallbackProperties);
-      setDisplayProperties(fallbackProperties);
-    } finally {
-      setLoading(false);
+    if (properties) {
+      filterProperties(selectedCategory);
     }
-  };
+  }, [properties, selectedCategory]);
 
-  const handleCategoryChange = (category: string) => {
-    setSelectedCategory(category);
+  const filterProperties = (category: string) => {
+    if (!properties) {
+      setDisplayProperties(fallbackProperties);
+      return;
+    }
+
     if (category === "all") {
       setDisplayProperties(properties);
     } else {
-      navigate(`/properties/${category}`);
+      const filtered = properties.filter(
+        (p) => p.propertyType === category
+      );
+      setDisplayProperties(filtered);
     }
   };
 
@@ -147,109 +116,112 @@ const Properties = () => {
     return `₹${(price / 100000).toFixed(0)} Lakhs`;
   };
 
-  const handleWhatsAppEnquiry = (propertyTitle: string) => {
-    const message = encodeURIComponent(`Hi Vishal Properties, I'm interested in ${propertyTitle}`);
-    window.open(`https://wa.me/919592077899?text=${message}`, "_blank");
-  };
-
   return (
     <section id="properties" className="py-20">
       <div className="container mx-auto px-4">
-        <div className="text-center mb-8">
+        <div className="text-center mb-12">
           <h2 className="text-4xl font-bold mb-4">Featured Properties</h2>
           <div className="w-20 h-1 bg-gradient-to-r from-primary to-secondary mx-auto mb-4" />
           <p className="text-muted-foreground max-w-2xl mx-auto">
-            Explore our handpicked selection of premium properties in Rohtak
+            Discover our handpicked selection of premium properties
           </p>
         </div>
 
-        <div className="flex justify-center mb-8">
-          <div className="w-full max-w-xs">
-            <Select value={selectedCategory} onValueChange={handleCategoryChange}>
-              <SelectTrigger>
-                <SelectValue placeholder="Select Category" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">All Properties</SelectItem>
-                <SelectItem value="flat">Flats</SelectItem>
-                <SelectItem value="plot">Plots</SelectItem>
-                <SelectItem value="commercial">Commercial</SelectItem>
-              </SelectContent>
-            </Select>
-          </div>
+        <div className="flex flex-wrap gap-3 justify-center mb-8">
+          <Button
+            variant={selectedCategory === "all" ? "default" : "outline"}
+            onClick={() => setSelectedCategory("all")}
+          >
+            <Home className="w-4 h-4 mr-2" />
+            All Properties
+          </Button>
+          <Button
+            variant={selectedCategory === "flat" ? "default" : "outline"}
+            onClick={() => setSelectedCategory("flat")}
+          >
+            Flats/Apartments
+          </Button>
+          <Button
+            variant={selectedCategory === "plot" ? "default" : "outline"}
+            onClick={() => setSelectedCategory("plot")}
+          >
+            Plots
+          </Button>
+          <Button
+            variant={selectedCategory === "commercial" ? "default" : "outline"}
+            onClick={() => setSelectedCategory("commercial")}
+          >
+            Commercial
+          </Button>
+          <Button
+            variant={selectedCategory === "rental" ? "default" : "outline"}
+            onClick={() => setSelectedCategory("rental")}
+          >
+            Rentals
+          </Button>
         </div>
 
-        {loading ? (
-          <div className="text-center py-12">
-            <p className="text-muted-foreground">Loading properties...</p>
-          </div>
+        {isLoading ? (
+          <div className="text-center py-12">Loading properties...</div>
         ) : (
-          <div className="grid md:grid-cols-2 lg:grid-cols-3 gap-8">
-            {displayProperties.map((property) => (
-              <Card key={property.id} className="overflow-hidden hover:shadow-xl transition-shadow duration-300">
-                <div className="relative h-64 overflow-hidden group">
+          <div className="grid md:grid-cols-2 lg:grid-cols-3 gap-8 mb-12">
+            {displayProperties.map((property, index) => (
+              <Card
+                key={property.id || index}
+                className="overflow-hidden hover:shadow-xl transition-all duration-300 group cursor-pointer"
+                onClick={() => navigate(`/property/${property.id}`)}
+              >
+                <div className="relative h-64 overflow-hidden">
                   <img
-                    src={property.images && property.images.length > 0 ? property.images[0] : buildingImg}
+                    src={property.images[0] || buildingImg}
                     alt={property.title}
                     className="w-full h-full object-cover group-hover:scale-110 transition-transform duration-300"
                   />
-                  <div className="absolute top-4 right-4">
-                    <span className="bg-primary text-primary-foreground px-3 py-1 rounded-full text-sm font-medium">
-                      Available
-                    </span>
+                  <div className="absolute top-4 right-4 bg-primary text-primary-foreground px-3 py-1 rounded-full text-sm font-semibold">
+                    {formatPrice(property.price)}
                   </div>
                 </div>
 
                 <div className="p-6">
-                  <h3 className="text-xl font-bold mb-2">{property.title}</h3>
-                  <div className="flex items-center text-muted-foreground mb-4">
-                    <MapPin className="h-4 w-4 mr-1" />
-                    <span className="text-sm">{property.location}</span>
+                  <h3 className="text-xl font-bold mb-3 group-hover:text-primary transition-colors">
+                    {property.title}
+                  </h3>
+
+                  <div className="space-y-2 mb-4">
+                    <div className="flex items-center text-muted-foreground">
+                      <MapPin className="w-4 h-4 mr-2 flex-shrink-0" />
+                      <span className="text-sm">{property.location}</span>
+                    </div>
+                    <div className="flex items-center text-muted-foreground">
+                      <Maximize className="w-4 h-4 mr-2 flex-shrink-0" />
+                      <span className="text-sm">
+                        {property.area} {property.areaUnit || "sq ft"}
+                      </span>
+                    </div>
                   </div>
 
-                  <div className="grid grid-cols-2 gap-4 mb-6">
-                    <div className="flex items-center gap-2">
-                      <Maximize className="h-4 w-4 text-primary" />
-                      <span className="text-sm">{property.area} {property.area_unit || "sq ft"}</span>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <Home className="h-4 w-4 text-primary" />
-                      <span className="text-sm capitalize">{property.property_type || property.type || "flat"}</span>
-                    </div>
-                  </div>
-
-                  <div className="flex items-center justify-between pt-4 border-t">
-                    <div className="flex items-center gap-1">
-                      <IndianRupee className="h-5 w-5 text-secondary" />
-                      <span className="text-2xl font-bold text-secondary">{formatPrice(property.price)}</span>
-                    </div>
-                    <div className="flex gap-2">
-                      {property.map_link && (
-                        <Button
-                          onClick={() => window.open(property.map_link, "_blank")}
-                          variant="outline"
-                          size="sm"
-                        >
-                          <ExternalLink className="h-4 w-4" />
-                        </Button>
-                      )}
-                      <Button
-                        onClick={() => handleWhatsAppEnquiry(property.title)}
-                        variant="outline"
-                        size="sm"
-                        className="flex-1"
-                      >
-                        Enquire
-                      </Button>
+                  <div className="flex gap-2">
+                    <Button
+                      className="flex-1"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setInquiryOpen(true);
+                      }}
+                    >
+                      Enquire Now
+                    </Button>
+                    {property.mapLink && (
                       <Button
                         variant="outline"
-                        size="sm"
-                        asChild
-                        className="flex-1"
+                        size="icon"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          window.open(property.mapLink, "_blank");
+                        }}
                       >
-                        <Link to={`/property/${property.id}`}>Details</Link>
+                        <ExternalLink className="h-4 w-4" />
                       </Button>
-                    </div>
+                    )}
                   </div>
                 </div>
               </Card>
@@ -257,24 +229,16 @@ const Properties = () => {
           </div>
         )}
 
-        <div className="text-center mt-12 flex gap-4 justify-center">
-          <Button 
-            size="lg" 
-            onClick={() => navigate('/properties/all')}
-            className="bg-gradient-to-r from-primary to-secondary hover:opacity-90"
-          >
-            View All Properties
-          </Button>
-          <Button 
-            size="lg"
-            variant="outline"
-            onClick={() => setInquiryOpen(true)}
-          >
-            Quick Inquiry
-          </Button>
+        <div className="text-center">
+          <Link to="/properties/all">
+            <Button size="lg" className="group">
+              View All Properties
+              <ExternalLink className="w-4 h-4 ml-2 group-hover:translate-x-1 transition-transform" />
+            </Button>
+          </Link>
         </div>
       </div>
-      
+
       <InquiryDialog open={inquiryOpen} onOpenChange={setInquiryOpen} />
     </section>
   );

@@ -1,6 +1,6 @@
 import { useState, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
-import { supabase } from "@/integrations/supabase/client";
+import { apiRequest } from "@/lib/queryClient";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -36,20 +36,18 @@ const Auth = () => {
   });
 
   useEffect(() => {
-    supabase.auth.getSession().then(({ data: { session } }) => {
-      if (session) {
-        navigate("/dashboard");
-      }
-    });
-
-    const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
-      if (session) {
-        navigate("/dashboard");
-      }
-    });
-
-    return () => subscription.unsubscribe();
+    checkSession();
   }, [navigate]);
+
+  const checkSession = async () => {
+    try {
+      const data: any = await apiRequest("/api/auth/session");
+      if (data?.user) {
+        navigate("/dashboard");
+      }
+    } catch (error) {
+    }
+  };
 
   const handleSignup = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -58,19 +56,10 @@ const Auth = () => {
     try {
       const validated = signupSchema.parse(signupData);
       
-      const { error } = await supabase.auth.signUp({
-        email: validated.email,
-        password: validated.password,
-        options: {
-          emailRedirectTo: `${window.location.origin}/dashboard`,
-          data: {
-            full_name: validated.fullName,
-            phone: validated.phone,
-          },
-        },
+      await apiRequest("/api/auth/register", {
+        method: "POST",
+        body: JSON.stringify(validated),
       });
-
-      if (error) throw error;
 
       toast.success("Account created successfully! You can now login.");
       setSignupData({ fullName: "", email: "", phone: "", password: "" });
@@ -92,14 +81,13 @@ const Auth = () => {
     try {
       const validated = loginSchema.parse(loginData);
       
-      const { error } = await supabase.auth.signInWithPassword({
-        email: validated.email,
-        password: validated.password,
+      await apiRequest("/api/auth/login", {
+        method: "POST",
+        body: JSON.stringify(validated),
       });
-
-      if (error) throw error;
       
       toast.success("Logged in successfully!");
+      navigate("/dashboard");
     } catch (error: any) {
       if (error.errors) {
         toast.error(error.errors[0].message);

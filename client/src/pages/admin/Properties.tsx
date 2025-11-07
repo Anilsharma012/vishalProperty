@@ -1,11 +1,11 @@
-import { useState, useEffect } from "react";
-import { Edit2, Trash2, Eye, Star, Upload, X } from "lucide-react";
+import { useState } from "react";
+import { useQuery, useMutation } from "@tanstack/react-query";
+import { Edit2, Trash2, Eye, Star } from "lucide-react";
 import AdminLayout from "@/components/admin/AdminLayout";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
-import { Checkbox } from "@/components/ui/checkbox";
 import {
   Select,
   SelectContent,
@@ -23,7 +23,6 @@ import {
 } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
   Table,
   TableBody,
@@ -32,9 +31,24 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { supabase } from "@/integrations/supabase/client";
+import { apiRequest, queryClient } from "@/lib/queryClient";
 import { toast } from "sonner";
-import type { Property } from "@/types";
+
+interface Property {
+  id: string;
+  title: string;
+  description?: string;
+  price: number;
+  location: string;
+  area: number;
+  areaUnit?: string;
+  bedrooms?: number;
+  bathrooms?: number;
+  propertyType: string;
+  status: string;
+  images?: string[];
+  createdAt?: string;
+}
 
 interface PropertyFormData {
   title: string;
@@ -44,21 +58,15 @@ interface PropertyFormData {
   area: string;
   bedrooms: string;
   bathrooms: string;
-  type: string;
+  propertyType: string;
   status: string;
-  images: string[];
-  imageFiles: File[];
 }
 
 const Properties = () => {
-  const [properties, setProperties] = useState<Property[]>([]);
-  const [selectedProperties, setSelectedProperties] = useState<string[]>([]);
   const [filterStatus, setFilterStatus] = useState("all");
   const [searchTerm, setSearchTerm] = useState("");
   const [openForm, setOpenForm] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
-  const [uploading, setUploading] = useState(false);
-  const [loading, setLoading] = useState(true);
   const [formData, setFormData] = useState<PropertyFormData>({
     title: "",
     description: "",
@@ -67,61 +75,65 @@ const Properties = () => {
     area: "",
     bedrooms: "0",
     bathrooms: "0",
-    type: "Apartment",
+    propertyType: "flat",
     status: "available",
-    images: [],
-    imageFiles: [],
   });
 
-  useEffect(() => {
-    fetchProperties();
-  }, []);
+  const { data: properties = [], isLoading } = useQuery<Property[]>({
+    queryKey: ["/api/properties"],
+  });
 
-  const fetchProperties = async () => {
-    setLoading(true);
-    try {
-      // Check if Supabase is configured
-      if (!import.meta.env.VITE_SUPABASE_URL || !import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY) {
-        throw new Error("Supabase environment variables not configured");
+  const deleteMutation = useMutation({
+    mutationFn: async (id: string) => {
+      await apiRequest(`/api/properties/${id}`, { method: "DELETE" });
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/properties"] });
+      toast.success("Property deleted successfully");
+    },
+    onError: () => {
+      toast.error("Failed to delete property");
+    },
+  });
+
+  const saveMutation = useMutation({
+    mutationFn: async (data: PropertyFormData) => {
+      const propertyData = {
+        title: data.title,
+        description: data.description,
+        price: parseFloat(data.price),
+        location: data.location,
+        area: parseFloat(data.area),
+        bedrooms: parseInt(data.bedrooms),
+        bathrooms: parseInt(data.bathrooms),
+        propertyType: data.propertyType,
+        status: data.status,
+      };
+
+      if (editingId) {
+        return apiRequest(`/api/properties/${editingId}`, {
+          method: "PATCH",
+          body: JSON.stringify(propertyData),
+        });
+      } else {
+        return apiRequest("/api/properties", {
+          method: "POST",
+          body: JSON.stringify(propertyData),
+        });
       }
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/properties"] });
+      toast.success(editingId ? "Property updated successfully" : "Property added successfully");
+      setOpenForm(false);
+      resetForm();
+    },
+    onError: () => {
+      toast.error("Failed to save property");
+    },
+  });
 
-      const { data, error } = await supabase
-        .from("properties")
-        .select("*")
-        .order("created_at", { ascending: false });
-
-      if (error) {
-        const errorMsg = error.message || JSON.stringify(error);
-        throw new Error(errorMsg);
-      }
-
-      const formattedProperties: Property[] = (data || []).map((item: any) => ({
-        id: item.id,
-        title: item.title,
-        description: item.description,
-        price: item.price,
-        location: item.location,
-        area: item.area,
-        bedrooms: item.bedrooms || 0,
-        bathrooms: item.bathrooms || 0,
-        type: item.type || "Apartment",
-        status: item.status,
-        images: item.images || [],
-        created_at: item.created_at,
-      }));
-
-      setProperties(formattedProperties);
-    } catch (error: any) {
-      const errorMsg = error?.message || error?.toString() || "Unknown error";
-      console.error("Error details:", errorMsg, error);
-      toast.error("Failed to fetch properties: " + errorMsg);
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const handleAddProperty = () => {
-    setEditingId(null);
+  const resetForm = () => {
     setFormData({
       title: "",
       description: "",
@@ -130,595 +142,264 @@ const Properties = () => {
       area: "",
       bedrooms: "0",
       bathrooms: "0",
-      type: "Apartment",
+      propertyType: "flat",
       status: "available",
-      images: [],
-      imageFiles: [],
     });
+    setEditingId(null);
+  };
+
+  const handleAddProperty = () => {
+    resetForm();
     setOpenForm(true);
   };
 
-  const handleImageSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const files = Array.from(e.target.files || []);
+  const handleEditProperty = (property: Property) => {
     setFormData({
-      ...formData,
-      imageFiles: [...formData.imageFiles, ...files],
+      title: property.title,
+      description: property.description || "",
+      price: property.price.toString(),
+      location: property.location,
+      area: property.area.toString(),
+      bedrooms: (property.bedrooms || 0).toString(),
+      bathrooms: (property.bathrooms || 0).toString(),
+      propertyType: property.propertyType,
+      status: property.status,
     });
+    setEditingId(property.id);
+    setOpenForm(true);
   };
 
-  const removeImageFile = (index: number) => {
-    setFormData({
-      ...formData,
-      imageFiles: formData.imageFiles.filter((_, i) => i !== index),
+  const handleDeleteProperty = (id: string) => {
+    if (confirm("Are you sure you want to delete this property?")) {
+      deleteMutation.mutate(id);
+    }
+  };
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    saveMutation.mutate(formData);
+  };
+
+  const filteredProperties = properties
+    .filter((p) => {
+      if (filterStatus !== "all" && p.status !== filterStatus) return false;
+      if (searchTerm && !p.title.toLowerCase().includes(searchTerm.toLowerCase())) return false;
+      return true;
     });
-  };
 
-  const removeImageUrl = (index: number) => {
-    setFormData({
-      ...formData,
-      images: formData.images.filter((_, i) => i !== index),
-    });
-  };
-
-  const uploadImages = async (): Promise<string[]> => {
-    const uploadedUrls: string[] = [...formData.images];
-
-    for (const file of formData.imageFiles) {
-      try {
-        const fileExt = file.name.split(".").pop();
-        const fileName = `${Date.now()}-${Math.random().toString(36).substr(2, 9)}.${fileExt}`;
-        const filePath = `properties/${fileName}`;
-
-        const { error: uploadError } = await supabase.storage
-          .from("property-images")
-          .upload(filePath, file);
-
-        if (uploadError) {
-          const errorMsg = uploadError.message || JSON.stringify(uploadError);
-          throw new Error(errorMsg);
-        }
-
-        const { data } = supabase.storage
-          .from("property-images")
-          .getPublicUrl(filePath);
-
-        uploadedUrls.push(data.publicUrl);
-      } catch (error: any) {
-        toast.error(`Failed to upload image: ${error.message}`);
-        throw error;
-      }
+  const formatPrice = (price: number) => {
+    if (price >= 10000000) {
+      return `₹${(price / 10000000).toFixed(2)} Cr`;
     }
-
-    return uploadedUrls;
-  };
-
-  const handleSaveProperty = async () => {
-    if (!formData.title || !formData.price || !formData.location || !formData.area) {
-      toast.error("Please fill in all required fields");
-      return;
-    }
-
-    setUploading(true);
-    try {
-      let imageUrls: string[] = [];
-
-      if (formData.imageFiles.length > 0) {
-        imageUrls = await uploadImages();
-      } else if (formData.images.length === 0) {
-        toast.error("Please add at least one image");
-        setUploading(false);
-        return;
-      } else {
-        imageUrls = formData.images;
-      }
-
-      const propertyData = {
-        title: formData.title,
-        description: formData.description,
-        price: parseInt(formData.price),
-        location: formData.location,
-        area: parseInt(formData.area),
-        bedrooms: parseInt(formData.bedrooms) || 0,
-        bathrooms: parseInt(formData.bathrooms) || 0,
-        type: formData.type,
-        status: formData.status,
-        images: imageUrls,
-      };
-
-      let error;
-      if (editingId) {
-        const { error: updateError } = await supabase
-          .from("properties")
-          .update(propertyData)
-          .eq("id", editingId);
-        error = updateError;
-      } else {
-        const { error: insertError } = await supabase
-          .from("properties")
-          .insert([propertyData]);
-        error = insertError;
-      }
-
-      if (error) {
-        const errorMsg = error.message || JSON.stringify(error);
-        throw new Error(errorMsg);
-      }
-
-      toast.success(editingId ? "Property updated!" : "Property added!");
-      setOpenForm(false);
-      fetchProperties();
-    } catch (error: any) {
-      const errorMsg = error?.message || error?.toString() || "Unknown error";
-      console.error("Error details:", errorMsg, error);
-      toast.error(errorMsg || "Failed to save property");
-    } finally {
-      setUploading(false);
-    }
-  };
-
-  const handleDeleteProperty = async (id: string) => {
-    if (!window.confirm("Are you sure you want to delete this property?")) return;
-
-    try {
-      const { error } = await supabase
-        .from("properties")
-        .delete()
-        .eq("id", id);
-
-      if (error) {
-        const errorMsg = error.message || JSON.stringify(error);
-        throw new Error(errorMsg);
-      }
-
-      toast.success("Property deleted!");
-      fetchProperties();
-    } catch (error: any) {
-      const errorMsg = error?.message || error?.toString() || "Unknown error";
-      console.error("Error details:", errorMsg, error);
-      toast.error(errorMsg || "Failed to delete property");
-    }
-  };
-
-  const filteredProperties = properties.filter((p) => {
-    const matchStatus = filterStatus === "all" || p.status === filterStatus;
-    const matchSearch =
-      p.title.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      p.location.toLowerCase().includes(searchTerm.toLowerCase());
-    return matchStatus && matchSearch;
-  });
-
-  const getStatusColor = (status: string) => {
-    switch (status) {
-      case "active":
-        return "bg-green-100 text-green-800";
-      case "pending":
-        return "bg-yellow-100 text-yellow-800";
-      case "sold":
-        return "bg-gray-100 text-gray-800";
-      default:
-        return "bg-gray-100 text-gray-800";
-    }
-  };
-
-  const formatPrice = (price: number | undefined) => {
-    if (!price) return "₹0";
-    if (price >= 10000000) return `₹${(price / 10000000).toFixed(1)}Cr`;
-    if (price >= 100000) return `₹${(price / 100000).toFixed(1)}L`;
-    return `₹${price}`;
+    return `₹${(price / 100000).toFixed(0)} Lakhs`;
   };
 
   return (
     <AdminLayout>
       <div className="space-y-6">
-        {/* Header */}
-        <div className="flex justify-between items-start">
+        <div className="flex justify-between items-center">
           <div>
-            <h1 className="text-3xl font-bold">Properties</h1>
-            <p className="text-muted-foreground mt-1">Manage all property listings</p>
+            <h1 className="text-3xl font-bold">Properties Management</h1>
+            <p className="text-muted-foreground">Manage your property listings</p>
           </div>
           <Dialog open={openForm} onOpenChange={setOpenForm}>
             <DialogTrigger asChild>
-              <Button onClick={handleAddProperty}>+ Add Property</Button>
+              <Button onClick={handleAddProperty}>Add Property</Button>
             </DialogTrigger>
             <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
               <DialogHeader>
-                <DialogTitle>
-                  {editingId ? "Edit Property" : "Add New Property"}
-                </DialogTitle>
+                <DialogTitle>{editingId ? "Edit Property" : "Add New Property"}</DialogTitle>
                 <DialogDescription>
-                  Fill in all required details to list a property
+                  Fill in the property details below
                 </DialogDescription>
               </DialogHeader>
-
-              <div className="space-y-4">
-                {/* Basic Info */}
+              <form onSubmit={handleSubmit} className="space-y-4">
                 <div>
-                  <Label>Property Title *</Label>
+                  <Label>Title</Label>
                   <Input
-                    placeholder="e.g., 3 BHK Luxury Flat"
                     value={formData.title}
-                    onChange={(e) =>
-                      setFormData({ ...formData, title: e.target.value })
-                    }
+                    onChange={(e) => setFormData({ ...formData, title: e.target.value })}
+                    required
                   />
                 </div>
-
                 <div>
                   <Label>Description</Label>
                   <Textarea
-                    placeholder="Describe the property..."
                     value={formData.description}
-                    onChange={(e) =>
-                      setFormData({ ...formData, description: e.target.value })
-                    }
-                    className="h-20"
+                    onChange={(e) => setFormData({ ...formData, description: e.target.value })}
+                    rows={3}
                   />
                 </div>
-
-                <div className="grid md:grid-cols-2 gap-4">
+                <div className="grid grid-cols-2 gap-4">
                   <div>
-                    <Label>Price (₹) *</Label>
+                    <Label>Price (₹)</Label>
                     <Input
                       type="number"
-                      placeholder="e.g., 6500000"
                       value={formData.price}
-                      onChange={(e) =>
-                        setFormData({ ...formData, price: e.target.value })
-                      }
+                      onChange={(e) => setFormData({ ...formData, price: e.target.value })}
+                      required
                     />
                   </div>
                   <div>
-                    <Label>Location *</Label>
-                    <Input
-                      placeholder="e.g., Sector 3, Rohtak"
-                      value={formData.location}
-                      onChange={(e) =>
-                        setFormData({ ...formData, location: e.target.value })
-                      }
-                    />
-                  </div>
-                </div>
-
-                <div className="grid md:grid-cols-2 gap-4">
-                  <div>
-                    <Label>Area (sq ft) *</Label>
+                    <Label>Area (sq ft)</Label>
                     <Input
                       type="number"
-                      placeholder="e.g., 1650"
                       value={formData.area}
-                      onChange={(e) =>
-                        setFormData({ ...formData, area: e.target.value })
-                      }
+                      onChange={(e) => setFormData({ ...formData, area: e.target.value })}
+                      required
                     />
                   </div>
-                  <div>
-                    <Label>Property Type</Label>
-                    <Select
-                      value={formData.type}
-                      onValueChange={(v) =>
-                        setFormData({ ...formData, type: v })
-                      }
-                    >
-                      <SelectTrigger>
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="Apartment">Apartment</SelectItem>
-                        <SelectItem value="House">House</SelectItem>
-                        <SelectItem value="Plot">Plot</SelectItem>
-                        <SelectItem value="Commercial">Commercial</SelectItem>
-                        <SelectItem value="Rent">Rent</SelectItem>
-                      </SelectContent>
-                    </Select>
-                  </div>
                 </div>
-
-                <div className="grid md:grid-cols-2 gap-4">
+                <div>
+                  <Label>Location</Label>
+                  <Input
+                    value={formData.location}
+                    onChange={(e) => setFormData({ ...formData, location: e.target.value })}
+                    required
+                  />
+                </div>
+                <div className="grid grid-cols-2 gap-4">
                   <div>
                     <Label>Bedrooms</Label>
                     <Input
                       type="number"
-                      placeholder="0"
                       value={formData.bedrooms}
-                      onChange={(e) =>
-                        setFormData({ ...formData, bedrooms: e.target.value })
-                      }
+                      onChange={(e) => setFormData({ ...formData, bedrooms: e.target.value })}
                     />
                   </div>
                   <div>
                     <Label>Bathrooms</Label>
                     <Input
                       type="number"
-                      placeholder="0"
                       value={formData.bathrooms}
-                      onChange={(e) =>
-                        setFormData({
-                          ...formData,
-                          bathrooms: e.target.value,
-                        })
-                      }
+                      onChange={(e) => setFormData({ ...formData, bathrooms: e.target.value })}
                     />
                   </div>
                 </div>
-
-                <div className="grid md:grid-cols-2 gap-4">
+                <div className="grid grid-cols-2 gap-4">
+                  <div>
+                    <Label>Type</Label>
+                    <Select value={formData.propertyType} onValueChange={(value) => setFormData({ ...formData, propertyType: value })}>
+                      <SelectTrigger>
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="flat">Flat/Apartment</SelectItem>
+                        <SelectItem value="plot">Plot</SelectItem>
+                        <SelectItem value="commercial">Commercial</SelectItem>
+                        <SelectItem value="rental">Rental</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
                   <div>
                     <Label>Status</Label>
-                    <Select
-                      value={formData.status}
-                      onValueChange={(v) =>
-                        setFormData({ ...formData, status: v })
-                      }
-                    >
+                    <Select value={formData.status} onValueChange={(value) => setFormData({ ...formData, status: value })}>
                       <SelectTrigger>
                         <SelectValue />
                       </SelectTrigger>
                       <SelectContent>
                         <SelectItem value="available">Available</SelectItem>
-                        <SelectItem value="pending">Pending</SelectItem>
                         <SelectItem value="sold">Sold</SelectItem>
+                        <SelectItem value="pending">Pending</SelectItem>
                       </SelectContent>
                     </Select>
                   </div>
                 </div>
-
-                {/* Image Upload */}
-                <div>
-                  <Label>Images *</Label>
-                  <div className="border-2 border-dashed border-gray-300 rounded-lg p-6 text-center cursor-pointer hover:border-primary transition">
-                    <input
-                      type="file"
-                      multiple
-                      accept="image/*"
-                      onChange={handleImageSelect}
-                      className="hidden"
-                      id="image-upload"
-                    />
-                    <label
-                      htmlFor="image-upload"
-                      className="cursor-pointer flex flex-col items-center gap-2"
-                    >
-                      <Upload className="h-8 w-8 text-muted-foreground" />
-                      <span className="text-sm font-medium">
-                        Click to upload images
-                      </span>
-                      <span className="text-xs text-muted-foreground">
-                        PNG, JPG, GIF up to 10MB
-                      </span>
-                    </label>
-                  </div>
-
-                  {/* Selected Images Preview */}
-                  {formData.imageFiles.length > 0 && (
-                    <div className="mt-4">
-                      <h4 className="text-sm font-medium mb-2">
-                        New Images ({formData.imageFiles.length})
-                      </h4>
-                      <div className="grid grid-cols-2 gap-2">
-                        {formData.imageFiles.map((file, index) => (
-                          <div
-                            key={index}
-                            className="relative bg-gray-100 rounded aspect-square flex items-center justify-center"
-                          >
-                            <img
-                              src={URL.createObjectURL(file)}
-                              alt="preview"
-                              className="w-full h-full object-cover rounded"
-                            />
-                            <button
-                              type="button"
-                              onClick={() => removeImageFile(index)}
-                              className="absolute top-1 right-1 bg-red-500 text-white rounded-full p-1"
-                            >
-                              <X className="h-4 w-4" />
-                            </button>
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-                  )}
-
-                  {/* Existing Images */}
-                  {formData.images.length > 0 && (
-                    <div className="mt-4">
-                      <h4 className="text-sm font-medium mb-2">
-                        Existing Images ({formData.images.length})
-                      </h4>
-                      <div className="grid grid-cols-2 gap-2">
-                        {formData.images.map((url, index) => (
-                          <div
-                            key={index}
-                            className="relative bg-gray-100 rounded aspect-square"
-                          >
-                            <img
-                              src={url}
-                              alt="existing"
-                              className="w-full h-full object-cover rounded"
-                            />
-                            <button
-                              type="button"
-                              onClick={() => removeImageUrl(index)}
-                              className="absolute top-1 right-1 bg-red-500 text-white rounded-full p-1"
-                            >
-                              <X className="h-4 w-4" />
-                            </button>
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-                  )}
+                <div className="flex gap-2 justify-end">
+                  <Button type="button" variant="outline" onClick={() => setOpenForm(false)}>
+                    Cancel
+                  </Button>
+                  <Button type="submit" disabled={saveMutation.isPending}>
+                    {saveMutation.isPending ? "Saving..." : "Save Property"}
+                  </Button>
                 </div>
-              </div>
-
-              <div className="flex gap-3 justify-end pt-4">
-                <Button
-                  variant="outline"
-                  onClick={() => setOpenForm(false)}
-                  disabled={uploading}
-                >
-                  Cancel
-                </Button>
-                <Button onClick={handleSaveProperty} disabled={uploading}>
-                  {uploading ? "Uploading..." : "Save Property"}
-                </Button>
-              </div>
+              </form>
             </DialogContent>
           </Dialog>
         </div>
 
-        {/* Filters */}
         <Card>
           <CardHeader>
-            <CardTitle className="text-lg">Filters</CardTitle>
-          </CardHeader>
-          <CardContent className="space-y-4">
-            <div className="grid md:grid-cols-2 gap-4">
-              <div>
-                <Label className="text-sm mb-2 block">Search</Label>
-                <Input
-                  placeholder="Search title, location..."
-                  value={searchTerm}
-                  onChange={(e) => setSearchTerm(e.target.value)}
-                />
-              </div>
-              <div>
-                <Label className="text-sm mb-2 block">Status</Label>
-                <Select value={filterStatus} onValueChange={setFilterStatus}>
-                  <SelectTrigger>
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="all">All Status</SelectItem>
-                    <SelectItem value="available">Available</SelectItem>
-                    <SelectItem value="pending">Pending</SelectItem>
-                    <SelectItem value="sold">Sold</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
+            <div className="flex gap-4">
+              <Input
+                placeholder="Search properties..."
+                value={searchTerm}
+                onChange={(e) => setSearchTerm(e.target.value)}
+                className="max-w-sm"
+              />
+              <Select value={filterStatus} onValueChange={setFilterStatus}>
+                <SelectTrigger className="w-[180px]">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">All Status</SelectItem>
+                  <SelectItem value="available">Available</SelectItem>
+                  <SelectItem value="sold">Sold</SelectItem>
+                  <SelectItem value="pending">Pending</SelectItem>
+                </SelectContent>
+              </Select>
             </div>
-          </CardContent>
-        </Card>
-
-        {/* Table */}
-        <Card>
-          <CardHeader>
-            <CardTitle>Properties ({filteredProperties.length})</CardTitle>
-            <CardDescription>
-              Total: {properties.length} | Selected: {selectedProperties.length}
-            </CardDescription>
           </CardHeader>
           <CardContent>
-            {loading ? (
-              <div className="text-center py-8 text-muted-foreground">
-                Loading properties...
-              </div>
+            {isLoading ? (
+              <div className="text-center py-8">Loading properties...</div>
             ) : (
-              <div className="overflow-x-auto">
-                <Table>
-                  <TableHeader>
-                    <TableRow>
-                      <TableHead className="w-12">
-                        <Checkbox
-                          checked={
-                            selectedProperties.length ===
-                              filteredProperties.length &&
-                            filteredProperties.length > 0
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Title</TableHead>
+                    <TableHead>Location</TableHead>
+                    <TableHead>Price</TableHead>
+                    <TableHead>Area</TableHead>
+                    <TableHead>Type</TableHead>
+                    <TableHead>Status</TableHead>
+                    <TableHead>Actions</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {filteredProperties.map((property) => (
+                    <TableRow key={property.id}>
+                      <TableCell className="font-medium">{property.title}</TableCell>
+                      <TableCell>{property.location}</TableCell>
+                      <TableCell>{formatPrice(property.price)}</TableCell>
+                      <TableCell>{property.area} sq ft</TableCell>
+                      <TableCell className="capitalize">{property.propertyType}</TableCell>
+                      <TableCell>
+                        <Badge
+                          variant={
+                            property.status === "available"
+                              ? "default"
+                              : property.status === "sold"
+                              ? "secondary"
+                              : "outline"
                           }
-                          onChange={(checked) => {
-                            if (checked) {
-                              setSelectedProperties(
-                                filteredProperties.map((p) => p.id || "")
-                              );
-                            } else {
-                              setSelectedProperties([]);
-                            }
-                          }}
-                        />
-                      </TableHead>
-                      <TableHead>Title</TableHead>
-                      <TableHead>Location</TableHead>
-                      <TableHead>Price</TableHead>
-                      <TableHead>Area</TableHead>
-                      <TableHead>Status</TableHead>
-                      <TableHead>Images</TableHead>
-                      <TableHead>Actions</TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {filteredProperties.length === 0 ? (
-                      <TableRow>
-                        <TableCell
-                          colSpan={8}
-                          className="text-center py-8 text-muted-foreground"
                         >
-                          No properties found
-                        </TableCell>
-                      </TableRow>
-                    ) : (
-                      filteredProperties.map((property) => (
-                        <TableRow key={property.id}>
-                          <TableCell>
-                            <Checkbox
-                              checked={selectedProperties.includes(
-                                property.id || ""
-                              )}
-                              onChange={(checked) => {
-                                if (checked) {
-                                  setSelectedProperties([
-                                    ...selectedProperties,
-                                    property.id || "",
-                                  ]);
-                                } else {
-                                  setSelectedProperties(
-                                    selectedProperties.filter(
-                                      (id) => id !== property.id
-                                    )
-                                  );
-                                }
-                              }}
-                            />
-                          </TableCell>
-                          <TableCell className="font-medium max-w-xs truncate">
-                            {property.title}
-                          </TableCell>
-                          <TableCell className="text-sm">
-                            {property.location}
-                          </TableCell>
-                          <TableCell className="font-medium">
-                            {formatPrice(property.price)}
-                          </TableCell>
-                          <TableCell className="text-sm">
-                            {property.area} sq ft
-                          </TableCell>
-                          <TableCell>
-                            <Badge className={getStatusColor(property.status || "")}>
-                              {property.status}
-                            </Badge>
-                          </TableCell>
-                          <TableCell className="text-sm">
-                            {(property.images || []).length} image
-                            {(property.images || []).length !== 1 ? "s" : ""}
-                          </TableCell>
-                          <TableCell>
-                            <div className="flex gap-2">
-                              <Button
-                                variant="ghost"
-                                size="sm"
-                                title="Delete"
-                                onClick={() =>
-                                  handleDeleteProperty(property.id || "")
-                                }
-                              >
-                                <Trash2 className="h-4 w-4 text-red-500" />
-                              </Button>
-                            </div>
-                          </TableCell>
-                        </TableRow>
-                      ))
-                    )}
-                  </TableBody>
-                </Table>
-              </div>
+                          {property.status}
+                        </Badge>
+                      </TableCell>
+                      <TableCell>
+                        <div className="flex gap-2">
+                          <Button
+                            size="icon"
+                            variant="ghost"
+                            onClick={() => handleEditProperty(property)}
+                          >
+                            <Edit2 className="h-4 w-4" />
+                          </Button>
+                          <Button
+                            size="icon"
+                            variant="ghost"
+                            onClick={() => handleDeleteProperty(property.id)}
+                            disabled={deleteMutation.isPending}
+                          >
+                            <Trash2 className="h-4 w-4" />
+                          </Button>
+                        </div>
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
             )}
           </CardContent>
         </Card>
