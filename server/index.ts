@@ -1,11 +1,26 @@
 import express, { type Request, Response, NextFunction } from "express";
+import session from "express-session";
 import routes from "./routes";
+import authRoutes from "./auth";
 import { setupVite, serveStatic } from "./vite";
 import { createServer } from "http";
 
 const app = express();
 app.use(express.json());
 app.use(express.urlencoded({ extended: false }));
+
+app.use(
+  session({
+    secret: process.env.SESSION_SECRET || "development-secret-change-in-production",
+    resave: false,
+    saveUninitialized: false,
+    cookie: {
+      secure: process.env.NODE_ENV === "production",
+      httpOnly: true,
+      maxAge: 7 * 24 * 60 * 60 * 1000,
+    },
+  })
+);
 
 app.use((req, res, next) => {
   const start = Date.now();
@@ -40,6 +55,7 @@ app.use((req, res, next) => {
 (async () => {
   const server = createServer(app);
 
+  app.use("/api", authRoutes);
   app.use("/api", routes);
 
   app.use((err: any, _req: Request, res: Response, _next: NextFunction) => {
